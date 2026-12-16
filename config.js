@@ -139,6 +139,37 @@ module.exports = {
     };
   })(),
 
+  // hCaptcha（Turnstile 失败时的回退方案）。
+  // 密钥从 /etc/loginapp.env 读取：HCAPTCHA_SITE_KEY / HCAPTCHA_SECRET_KEY。
+  // 两个密钥都填且非占位符时才启用回退；siteverify 回传的 hostname 是注册域名
+  // （可能是主域），只允许本站主机及其父域。
+  hcaptcha: (() => {
+    const envSite = (process.env.HCAPTCHA_SITE_KEY || '').trim();
+    const envSecret = (process.env.HCAPTCHA_SECRET_KEY || '').trim();
+    const secretIsPlaceholder = !envSecret || envSecret.includes('__REPLACE_ME__');
+    const live = !!envSite && !secretIsPlaceholder;
+    const siteHost = (() => { try { return new URL(configOrigin()).hostname.toLowerCase(); } catch { return 'login.mingyanginfo.com'; } })();
+    return {
+      siteKey: envSite,
+      secretKey: envSecret,
+      live,
+      enabled: live,
+      verifyUrl: 'https://api.hcaptcha.com/siteverify',
+      hostOk(reported) {
+        if (typeof reported !== 'string' || !reported) return false;
+        const r = reported.toLowerCase().replace(/\.$/, '');
+        if (r === siteHost) return true;
+        const parts = siteHost.split('.');
+        for (let i = 1; i < parts.length; i++) {
+          const parent = parts.slice(i).join('.');
+          if (parent.includes('.') && r === parent) return true;
+        }
+        return false;
+      },
+    };
+    function configOrigin() { return process.env.ORIGIN || 'https://login.mingyanginfo.com'; }
+  })(),
+
   // Google reCAPTCHA v2（仅用于邮箱 / 手机验证码重发等会消耗外部资源的人机校验）。
   // 密钥从 /etc/loginapp.env（systemd EnvironmentFile）读取：
   //   RECAPTCHA_SITE_KEY / RECAPTCHA_SECRET_KEY

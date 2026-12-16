@@ -106,15 +106,16 @@ app.use((req, res, next) => {
       "base-uri 'self'",
       "form-action 'self'",
       "frame-ancestors 'none'",
-      `img-src 'self' data: https://www.gstatic.cn https://www.gstatic.com${AVATAR_IMG_ORIGIN ? ' ' + AVATAR_IMG_ORIGIN : ''}`,
-      "style-src 'self' 'unsafe-inline'",
+      `img-src 'self' data: https://www.gstatic.cn https://www.gstatic.com https://hcaptcha.com https://*.hcaptcha.com${AVATAR_IMG_ORIGIN ? ' ' + AVATAR_IMG_ORIGIN : ''}`,
+      "style-src 'self' 'unsafe-inline' https://hcaptcha.com https://*.hcaptcha.com",
       // 注意：reCAPTCHA 的 api.js 只是一个加载器，真正的渲染引擎 recaptcha__*.js
       // 由它动态注入。走 www.recaptcha.net 时该脚本来自 www.gstatic.cn（国内镜像），
       // 走 www.google.com 时来自 www.gstatic.com —— 两个域名必须同时放行，
       // 否则引擎被 CSP 拦截，grecaptcha.render 不存在，.g-recaptcha 挂件永远空白。
-      "script-src 'self' 'unsafe-inline' https://challenges.cloudflare.com https://www.recaptcha.net https://www.google.com https://www.gstatic.com https://www.gstatic.cn",
-      "frame-src https://challenges.cloudflare.com https://www.recaptcha.net https://www.google.com https://www.gstatic.com https://www.gstatic.cn",
-      "connect-src https://challenges.cloudflare.com https://www.recaptcha.net https://www.google.com https://www.gstatic.com https://www.gstatic.cn",
+      // hCaptcha 作为 Turnstile 失败时的回退，脚本/iframe/连接来源一并放行。
+      "script-src 'self' 'unsafe-inline' https://challenges.cloudflare.com https://www.recaptcha.net https://www.google.com https://www.gstatic.com https://www.gstatic.cn https://js.hcaptcha.com https://hcaptcha.com",
+      "frame-src https://challenges.cloudflare.com https://www.recaptcha.net https://www.google.com https://www.gstatic.com https://www.gstatic.cn https://hcaptcha.com https://*.hcaptcha.com",
+      "connect-src https://challenges.cloudflare.com https://www.recaptcha.net https://www.google.com https://www.gstatic.com https://www.gstatic.cn https://hcaptcha.com",
       "object-src 'none'",
     ].join('; ')
   );
@@ -394,7 +395,7 @@ app.post('/login', express.urlencoded({ extended: false }), csrfGuard, async (re
     return res.redirect('/?locked=1');
   }
 
-  const ts = await verifyTurnstile(req.body['cf-turnstile-response'], ip, 'login');
+  const ts = await verifyTurnstile(req.body['cf-turnstile-response'] || req.body['h-captcha-response'], ip, 'login');
   if (!ts.ok) {
     logCaptchaFail('/login', ts);
     return res.status(400).send(
@@ -419,7 +420,8 @@ app.post('/login', express.urlencoded({ extended: false }), csrfGuard, async (re
         username,
         error: after.locked
           ? '尝试过于频繁，账号已临时锁定，请 10 分钟后再试。'
-          : `用户名或密码不正确（剩余 ${after.remaining} 次尝试）。`,
+          : `账号或者密码有误（剩余 ${after.remaining} 次尝试）。`,
+        toast: after.locked ? '' : '账号或者密码有误',
       })
     );
   }
@@ -473,17 +475,20 @@ app.get('/2fa', async (req, res) => {
   }
 
   // 邮箱/手机：不再自动发码——必须先通过 Google reCAPTCHA（POST /2fa/send）才会真正发送。
-  // 已有未过期验证码（刚发过或刷新页面）时直接显示输入框。
+  // 已有未过期验证码（刚发过或刷新页面）时直接显示输入框（输验证码页不挂人机验证）；
+  // ?resend=1（「重新发送验证码」）回到发送前页，重新过一次人机验证再发。
   const hasCode = await mfa.hasValidCode(method, s.user.id);
+  const resend = String(req.query.resend || '') === '1';
+  const needSend = !hasCode || resend;
   res.send(
     pages.twofaPage({
       csrf: s.csrf_token,
       username: s.user.username,
       method,
       target: mfaTarget(s.user, method),
-      notice: hasCode ? `验证码已发送至 ${mfaTarget(s.user, method)}，10 分钟内有效。` : '',
+      notice: needSend ? '' : `验证码已发送至 ${mfaTarget(s.user, method)}，10 分钟内有效。`,
       error: pageError,
-      needSend: !hasCode,
+      needSend,
     })
   );
 });
@@ -501,7 +506,7 @@ app.post('/2fa/send', express.urlencoded({ extended: false }), csrfGuard, async 
   const cap = await verifyRecaptcha(req.body['g-recaptcha-response'], ip);
   if (!cap.ok) {
     console.warn('[loginapp] /2fa/send reCAPTCHA 校验失败:', cap.reason, cap.codes || '');
-    return res.redirect(`/2fa?e=${captchaErrCode(cap)}`);
+    return res.redirect(`/2fa?e=${captchaErrCode(cap)}&resend=1`);
   }
 
   let notice = '';
@@ -630,7 +635,7 @@ app.post('/register', express.urlencoded({ extended: false }), csrfGuard, async 
     return fail('该 IP 注册过于频繁，请一小时后再试。', 429);
   }
 
-  const ts = await verifyTurnstile(req.body['cf-turnstile-response'], ip, 'register');
+  const ts = await verifyTurnstile(req.body['cf-turnstile-response'] || req.body['h-captcha-response'], ip, 'register');
   if (!ts.ok) {
     logCaptchaFail('/register', ts);
     return fail(captchaError(ts));
@@ -776,16 +781,19 @@ app.get('/setup-2fa/:method', async (req, res) => {
   if (!methodEnabled(method)) return res.redirect('/setup-2fa?e=1');
 
   // 不再自动发码——必须先通过 Google reCAPTCHA（POST /setup-2fa/:method/send）才会真正发送。
+  // 输验证码页不挂人机验证；?resend=1（「重新发送验证码」）回发送前页重新验证。
   const hasCode = await mfa.hasValidCode(method, s.user.id);
+  const resend = String(req.query.resend || '') === '1';
+  const needSend = !hasCode || resend;
   res.send(
     pages.setupCodePage({
       csrf: s.csrf_token,
       method,
       target: mfaTarget(s.user, method),
       username: s.user.username,
-      notice: hasCode ? `验证码已发送至 ${mfaTarget(s.user, method)}，10 分钟内有效。` : '',
+      notice: needSend ? '' : `验证码已发送至 ${mfaTarget(s.user, method)}，10 分钟内有效。`,
       error: req.query.e === '1' ? '验证码不正确，请重试。' : captchaQueryError(req.query.e),
-      needSend: !hasCode,
+      needSend,
     })
   );
 });
@@ -804,7 +812,7 @@ app.post('/setup-2fa/:method/send', express.urlencoded({ extended: false }), csr
   const cap = await verifyRecaptcha(req.body['g-recaptcha-response'], ip);
   if (!cap.ok) {
     console.warn('[loginapp] /setup-2fa send reCAPTCHA 校验失败:', cap.reason, cap.codes || '');
-    return res.redirect(`/setup-2fa/${method}?e=${captchaErrCode(cap)}`);
+    return res.redirect(`/setup-2fa/${method}?e=${captchaErrCode(cap)}&resend=1`);
   }
 
   let notice = '';
@@ -1021,7 +1029,7 @@ app.post('/forgot-password', express.urlencoded({ extended: false }), csrfGuard,
   const ip = req.ip || '';
   const ident = String(req.body.account || '').trim().toLowerCase();
 
-  const ts = await verifyTurnstile(req.body['cf-turnstile-response'], ip, 'forgot');
+  const ts = await verifyTurnstile(req.body['cf-turnstile-response'] || req.body['h-captcha-response'], ip, 'forgot');
   if (!ts.ok) {
     logCaptchaFail('/forgot-password', ts);
     return res.status(400).send(

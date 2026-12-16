@@ -510,3 +510,31 @@ a.method-choice:hover {
     scroll-behavior: auto !important;
   }
 }
+
+/* ---------- Toast 弹出提示（登录错误等） ---------- */
+.toast-wrap {
+  position: fixed; top: 18px; left: 50%; z-index: 90;
+  transform: translate(-50%, -16px);
+  opacity: 0; pointer-events: none;
+  transition: opacity .3s var(--ease), transform .3s var(--ease);
+}
+.toast-wrap.show { transform: translate(-50%, 0); opacity: 1; pointer-events: auto; }
+.toast-wrap.hide { opacity: 0; transform: translate(-50%, -12px); }
+.toast {
+  display: flex; align-items: center; gap: 10px;
+  max-width: min(92vw, 420px);
+  padding: 11px 14px;
+  font-family: var(--font-mono); font-size: 12px; letter-spacing: .04em;
+  color: var(--err);
+  border: 1px solid rgb(229 72 77 / .35); border-radius: 4px;
+  background: rgb(229 72 77 / .1);
+  backdrop-filter: blur(14px) saturate(1.2);
+  -webkit-backdrop-filter: blur(14px) saturate(1.2);
+  box-shadow: var(--card-shadow);
+}
+.toast-msg { line-height: 1.6; }
+.toast-close {
+  appearance: none; background: none; border: 0; padding: 0 0 0 4px;
+  font: inherit; line-height: 1; color: inherit; cursor: pointer; opacity: .7;
+}
+.toast-close:hover, .toast-close:focus-visible { opacity: 1; }
