@@ -305,7 +305,10 @@ html.dark .theme-btn .icon-moon { display: none; }
 }
 
 /* Turnstile 容器 */
-.turnstile-wrap { margin: 4px 0 18px; min-height: 65px; }
+/* 验证组件居中：flex 居中 + 内层不超宽，手机上挂件（最小 300px）也不贴左 */
+.turnstile-wrap { display: flex; justify-content: center; margin: 4px 0 18px; min-height: 65px; }
+.turnstile-wrap > div { max-width: 100%; }
+.turnstile-wrap iframe { display: block; margin: 0 auto; }
 
 /* ---------- 链接下划线滑入（规范 §8） ---------- */
 .link-slide {
