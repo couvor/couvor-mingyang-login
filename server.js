@@ -205,6 +205,45 @@ function ssoResumeOr(res, req, fallback) {
   return `/sso/authorize?${q.toString()}`;
 }
 
+// 登录来源区分：明旸岛（mingyang-island）与学桥（studybridge）各自走
+// /sso/authorize 带 client_id 进来，待续请求存在 sso_pending cookie 里。
+// 页面据此明示来源，登录成功后 ssoResumeOr 自动跳回对应应用；
+// 无来源（直接访问登录站）登录后进 /dashboard 选择页，不再默认塞进学桥。
+const SSO_SOURCES = {
+  island: { client_id: 'mingyang-island', redirect_uri: 'https://my.mingyanginfo.com/auth/callback' },
+  xueqiao: { client_id: 'studybridge', redirect_uri: 'https://x.mingyanginfo.com/api/auth/sso/callback' },
+};
+
+function sourceFromReq(req) {
+  const p = ssoPendingFrom(req);
+  if (!p) return null;
+  if (p.client_id === 'mingyang-island') return 'island';
+  if (p.client_id === 'studybridge' || p.client_id === 'studybridge-app') return 'xueqiao';
+  return null;
+}
+
+// 直接链接进来时也能认来源：?from=island|xueqiao，或 Referer 是两个应用的域名。
+// 只认白名单内的来源，写入与 /sso/authorize 相同的待续 cookie，登录后照常续接。
+function captureSource(req, res) {
+  if (ssoPendingFrom(req)) return;
+  let key = { island: 'island', xueqiao: 'xueqiao', studybridge: 'xueqiao' }[String(req.query.from || '')];
+  if (!key) {
+    try {
+      const host = new URL(req.headers.referer || '').hostname;
+      if (host === 'my.mingyanginfo.com') key = 'island';
+      if (host === 'x.mingyanginfo.com') key = 'xueqiao';
+    } catch {}
+  }
+  if (!key) return;
+  const pending = JSON.stringify({ ...SSO_SOURCES[key], state: '' });
+  res.append(
+    'Set-Cookie',
+    `${SSO_PENDING_COOKIE}=${encodeURIComponent(pending)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=3600${config.session.secure ? '; Secure' : ''}`
+  );
+  // 让本次请求后续的 sourceFromReq 立刻能读到
+  req.headers.cookie = `${req.headers.cookie ? req.headers.cookie + '; ' : ''}${SSO_PENDING_COOKIE}=${encodeURIComponent(pending)}`;
+}
+
 // ---------- 会话装载 ----------
 // 数据库为 MySQL（异步），中间件需 await；异常交给统一错误处理，避免请求悬挂。
 app.use(async (req, res, next) => {
@@ -316,7 +355,7 @@ async function completeMfaSetup(req, res, user, method) {
   });
   setSessionCookie(res, req.session.id);
   const resume = ssoResumeOr(res, req, null);
-  res.redirect(resume || config.defaultRedirect);
+  res.redirect(resume || '/dashboard');
 }
 
 // ---------- 路由 ----------
@@ -372,6 +411,7 @@ function stateRedirect(s) {
 
 // 登录页
 app.get('/', (req, res) => {
+  captureSource(req, res);
   const s = req.session;
   const dest = stateRedirect(s);
   if (dest) return res.redirect(dest);
@@ -381,7 +421,7 @@ app.get('/', (req, res) => {
     : req.query.e === 'csrf' ? '页面已过期，请重新提交。'
     : '';
   res.send(
-    pages.loginPage({
+    pages.loginPage({ source: sourceFromReq(req),
       csrf: s.csrf_token,
       notice,
       error: req.query.locked === '1' ? '尝试过于频繁，账号已临时锁定，请稍后再试。' : '',
@@ -404,7 +444,7 @@ app.post('/login', express.urlencoded({ extended: false }), csrfGuard, async (re
   if (!ts.ok) {
     logCaptchaFail('/login', ts);
     return res.status(400).send(
-      pages.loginPage({
+      pages.loginPage({ source: sourceFromReq(req),
         csrf: req.session.csrf_token,
         username,
         error: captchaError(ts),
@@ -420,7 +460,7 @@ app.post('/login', express.urlencoded({ extended: false }), csrfGuard, async (re
     await recordLoginFail(ip, ipUsername);
     const after = await loginLocked(ip, ipUsername);
     return res.status(401).send(
-      pages.loginPage({
+      pages.loginPage({ source: sourceFromReq(req),
         csrf: req.session.csrf_token,
         username,
         error: after.locked
@@ -443,7 +483,7 @@ app.post('/login', express.urlencoded({ extended: false }), csrfGuard, async (re
 app.get('/change-password', (req, res) => {
   const s = req.session;
   if (s.state !== 'change_password' || !s.user) return res.redirect('/');
-  res.send(pages.changePasswordPage({ csrf: s.csrf_token }));
+  res.send(pages.changePasswordPage({ source: sourceFromReq(req), csrf: s.csrf_token }));
 });
 
 app.post('/change-password', express.urlencoded({ extended: false }), csrfGuard, async (req, res) => {
@@ -453,7 +493,7 @@ app.post('/change-password', express.urlencoded({ extended: false }), csrfGuard,
   const newPw2 = String(req.body.password2 || '');
   if (newPw.length < 8 || newPw !== newPw2) {
     return res.status(400).send(
-      pages.changePasswordPage({ csrf: s.csrf_token, error: '密码至少 8 位，且两次输入需一致。' })
+      pages.changePasswordPage({ source: sourceFromReq(req), csrf: s.csrf_token, error: '密码至少 8 位，且两次输入需一致。' })
     );
   }
   const hash = await bcrypt.hash(newPw, config.bcryptRounds);
@@ -462,7 +502,7 @@ app.post('/change-password', express.urlencoded({ extended: false }), csrfGuard,
     .run(hash, s.user.id);
   req.session = await rotateSession(s.id, { userId: s.user.id, state: 'authed', mfaMethod: s.mfaMethod });
   setSessionCookie(res, req.session.id);
-  res.redirect(ssoResumeOr(res, req, config.defaultRedirect));
+  res.redirect(ssoResumeOr(res, req, '/dashboard'));
 });
 
 // 第二步：二次验证（按会话记录的 mfa_method 渲染对应页面）
@@ -475,7 +515,7 @@ app.get('/2fa', async (req, res) => {
 
   if (method === 'totp') {
     return res.send(
-      pages.twofaPage({ csrf: s.csrf_token, username: s.user.username, method: 'totp', error: pageError })
+      pages.twofaPage({ source: sourceFromReq(req), csrf: s.csrf_token, username: s.user.username, method: 'totp', error: pageError })
     );
   }
 
@@ -483,7 +523,7 @@ app.get('/2fa', async (req, res) => {
   // （POST /2fa/send），填码直接在同页下方提交，重发再点一次发送即可。
   const hasCode = await mfa.hasValidCode(method, s.user.id);
   res.send(
-    pages.twofaPage({
+    pages.twofaPage({ source: sourceFromReq(req),
       csrf: s.csrf_token,
       username: s.user.username,
       method,
@@ -525,7 +565,7 @@ app.post('/2fa', express.urlencoded({ extended: false }), csrfGuard, async (req,
   const s = req.session;
   // 重复提交（网络抖动引发浏览器重试）：已认证则直接续接去应用，不在站内打转
   if (s.state === 'authed' && s.user_id) {
-    return res.redirect(ssoResumeOr(res, req, config.defaultRedirect));
+    return res.redirect(ssoResumeOr(res, req, '/dashboard'));
   }
   if (s.state !== 'pending_2fa' || !s.user) return res.redirect('/');
   const ip = req.ip || '';
@@ -546,7 +586,7 @@ app.post('/2fa', express.urlencoded({ extended: false }), csrfGuard, async (req,
     }
     req.session = await rotateSession(s.id, { userId: s.user.id, state: 'authed', mfaMethod: method });
     setSessionCookie(res, req.session.id);
-    res.redirect(ssoResumeOr(res, req, config.defaultRedirect));
+    res.redirect(ssoResumeOr(res, req, '/dashboard'));
   };
 
   let ok = false;
@@ -589,7 +629,7 @@ app.post('/2fa', express.urlencoded({ extended: false }), csrfGuard, async (req,
     return res.redirect('/?locked=1');
   }
   res.status(401).send(
-    pages.twofaPage({
+    pages.twofaPage({ source: sourceFromReq(req),
       csrf: s.csrf_token,
       username: uname,
       method,
@@ -605,9 +645,10 @@ app.post('/2fa', express.urlencoded({ extended: false }), csrfGuard, async (req,
 
 // 注册
 app.get('/register', (req, res) => {
+  captureSource(req, res);
   const dest = stateRedirect(req.session);
   if (dest) return res.redirect(dest);
-  res.send(pages.registerPage({ csrf: req.session.csrf_token }));
+  res.send(pages.registerPage({ source: sourceFromReq(req), csrf: req.session.csrf_token }));
 });
 
 app.post('/register', express.urlencoded({ extended: false }), csrfGuard, async (req, res) => {
@@ -620,7 +661,7 @@ app.post('/register', express.urlencoded({ extended: false }), csrfGuard, async 
 
   const fail = (msg, code = 400) =>
     res.status(code).send(
-      pages.registerPage({ csrf: req.session.csrf_token, username, email, phone, error: msg })
+      pages.registerPage({ source: sourceFromReq(req), csrf: req.session.csrf_token, username, email, phone, error: msg })
     );
 
   if (!(await registerAllowed(ip))) {
@@ -684,7 +725,7 @@ app.get('/setup-2fa', (req, res) => {
   if (!s.user || !['setup_2fa', 'authed'].includes(s.state)) return res.redirect('/');
   if (userMfaMethod(s.user)) return res.redirect('/dashboard');
   res.send(
-    pages.setupChoosePage({
+    pages.setupChoosePage({ source: sourceFromReq(req),
       username: s.user.username,
       email: s.user.email || '',
       phone: s.user.phone || '',
@@ -729,7 +770,7 @@ app.get('/setup-2fa/totp', async (req, res) => {
   const qrDataUrl = await QRCode.toDataURL(uri, { margin: 1, width: 352 });
 
   res.send(
-    pages.setup2faPage({
+    pages.setup2faPage({ source: sourceFromReq(req),
       csrf: s.csrf_token,
       qrDataUrl,
       secret,
@@ -775,7 +816,7 @@ app.get('/setup-2fa/:method', async (req, res) => {
   // 发码与填码同一页（同 /2fa）：发码先过 reCAPTCHA，填码在同页下方。
   const hasCode = await mfa.hasValidCode(method, s.user.id);
   res.send(
-    pages.setupCodePage({
+    pages.setupCodePage({ source: sourceFromReq(req),
       csrf: s.csrf_token,
       method,
       target: mfaTarget(s.user, method),
@@ -833,14 +874,17 @@ app.post('/setup-2fa/:method', express.urlencoded({ extended: false }), csrfGuar
   await completeMfaSetup(req, res, s.user, method);
 });
 
-// 本服务不设独立控制台：认证完成后一律续接回应用（默认落地），
-// 避免用户停在"登录成功"中间页成为死胡同；任何中断后刷新/回来都会自动续接。
+// 登录完成后的落点：有来源（明旸岛/学桥待续请求）自动续接回对应应用；
+// 无来源（直接访问登录站）显示去向选择页，明旸岛/学桥二选一自动跳转，
+// 不再默认塞进学桥让从明旸岛来的人找不着北。
 app.get('/dashboard', (req, res) => {
   const s = req.session;
   if (s.state === 'setup_2fa') return res.redirect('/setup-2fa');
   if (s.state === 'pending_2fa') return res.redirect('/2fa');
   if (s.state !== 'authed' || !s.user_id) return res.redirect('/');
-  res.redirect(config.defaultRedirect);
+  const resume = ssoResumeOr(res, req, null);
+  if (resume) return res.redirect(resume);
+  res.send(pages.destinationPage({ source: sourceFromReq(req), csrf: s.csrf_token, username: s.user ? s.user.username : '', source: sourceFromReq(req) }));
 });
 
 // ---------- 账号设置：用户自行上传 / 更换 / 移除头像 ----------
@@ -888,7 +932,7 @@ async function accountView(req, res, { notice = '', error = '' } = {}) {
     : method === 'phone' ? '手机验证'
     : '未绑定';
   res.send(
-    pages.accountPage({
+    pages.accountPage({ source: sourceFromReq(req),
       csrf: s.csrf_token,
       username: user.username,
       avatarUrl: user.avatar_url || '',
@@ -899,7 +943,7 @@ async function accountView(req, res, { notice = '', error = '' } = {}) {
       lastLogin: fmtDateTime(user.last_login_at),
       joined: fmtDateTime(user.created_at),
       avatarUpdated: fmtDateTime(user.avatar_updated_at),
-      homeHref: config.defaultRedirect,
+      homeHref: '/dashboard',
       avatarEnabled: true,
       notice,
       error,
@@ -961,7 +1005,7 @@ app.get('/avatar/:name', async (req, res, next) => {
 
 // 退出
 // 退出后回跳白名单（防开放重定向）：仅允许已登记的 SSO 客户端站点
-const LOGOUT_NEXT_ALLOWLIST = new Set(['https://x.mingyanginfo.com']);
+const LOGOUT_NEXT_ALLOWLIST = new Set(['https://x.mingyanginfo.com', 'https://my.mingyanginfo.com']);
 
 function safeLogoutNext(raw) {
   try {
@@ -974,11 +1018,13 @@ function safeLogoutNext(raw) {
 app.post('/logout', express.urlencoded({ extended: false }), csrfGuard, async (req, res) => {
   await destroySession(req.session.id);
   clearSessionCookie(res);
+  clearSsoPending(res);
   res.redirect('/?bye=1');
 });
 app.get('/logout', async (req, res) => {
   await destroySession(req.session.id);
   clearSessionCookie(res);
+  clearSsoPending(res);
   // SSO 客户端退出联动：清掉本站会话后回跳客户端（白名单校验）
   const next = safeLogoutNext(String(req.query.next || ''));
   res.redirect(next || '/?bye=1');
@@ -1005,7 +1051,7 @@ app.get('/forgot-password', async (req, res) => {
   }
   const dest = stateRedirect(s);
   if (dest) return res.redirect(dest);
-  res.send(pages.forgotPasswordPage({ csrf: s.csrf_token }));
+  res.send(pages.forgotPasswordPage({ source: sourceFromReq(req), csrf: s.csrf_token }));
 });
 
 app.post('/forgot-password', express.urlencoded({ extended: false }), csrfGuard, async (req, res) => {
@@ -1018,7 +1064,7 @@ app.post('/forgot-password', express.urlencoded({ extended: false }), csrfGuard,
   if (!ts.ok) {
     logCaptchaFail('/forgot-password', ts);
     return res.status(400).send(
-      pages.forgotPasswordPage({
+      pages.forgotPasswordPage({ source: sourceFromReq(req),
         csrf: s.csrf_token,
         account: ident,
         error: captchaError(ts),
@@ -1030,7 +1076,7 @@ app.post('/forgot-password', express.urlencoded({ extended: false }), csrfGuard,
   const user = await db.prepare('SELECT * FROM users WHERE username = ? OR email = ?').get(ident, ident);
   if (!user || !user.email) {
     return res.send(
-      pages.messagePage({
+      pages.messagePage({ source: sourceFromReq(req),
         title: '请查收邮件',
         kicker: 'RESET PASSWORD',
         message: '如果该账号（用户名或邮箱）存在于我们的系统，我们已向其关联的邮箱发送了一封重置密码邮件。邮件有效期 10 分钟。如未收到，请确认填写的账号无误或稍后重试。',
@@ -1058,7 +1104,7 @@ app.get('/forgot-password/code', async (req, res) => {
   if (!user) return res.redirect('/forgot-password');
   const hasCode = await mfa.hasValidResetCode(user.id);
   res.send(
-    pages.forgotCodePage({
+    pages.forgotCodePage({ source: sourceFromReq(req),
       csrf: s.csrf_token,
       username: user.username,
       target: mfaTarget(user, 'email'),
@@ -1103,7 +1149,7 @@ app.post('/forgot-password/code', express.urlencoded({ extended: false }), csrfG
   const input = String(req.body.code || '').trim();
   if (!(await mfa.verifyResetCode(user.id, input))) {
     return res.status(400).send(
-      pages.forgotCodePage({
+      pages.forgotCodePage({ source: sourceFromReq(req),
         csrf: s.csrf_token,
         username: user.username,
         target: mfaTarget(user, 'email'),
@@ -1127,7 +1173,7 @@ app.get('/forgot-password/reset', (req, res) => {
   if (s.state === 'authed') return res.redirect('/dashboard');
   const uid = resetUserId(req);
   if (s.state !== 'reset_set' || !uid) return res.redirect('/forgot-password');
-  res.send(pages.resetPasswordPage({ csrf: s.csrf_token }));
+  res.send(pages.resetPasswordPage({ source: sourceFromReq(req), csrf: s.csrf_token }));
 });
 
 app.post('/forgot-password/reset', express.urlencoded({ extended: false }), csrfGuard, async (req, res) => {
@@ -1141,7 +1187,7 @@ app.post('/forgot-password/reset', express.urlencoded({ extended: false }), csrf
   const password2 = String(req.body.password2 || '');
 
   const fail = (msg) =>
-    res.status(400).send(pages.resetPasswordPage({ csrf: s.csrf_token, error: msg }));
+    res.status(400).send(pages.resetPasswordPage({ source: sourceFromReq(req), csrf: s.csrf_token, error: msg }));
 
   if (password.length < 8 || password.length > 72) {
     return fail('密码长度需在 8–72 位之间。');
@@ -1175,7 +1221,7 @@ app.get('/sso/authorize', async (req, res) => {
     : [];
   if (!client || !allowed.includes(redirectUri)) {
     return res.status(400).send(
-      pages.messagePage({
+      pages.messagePage({ source: sourceFromReq(req),
         title: '请求无效',
         kicker: 'SSO / 400',
         message: '登录请求无效：client_id 或回调地址不在白名单内。',
@@ -1275,7 +1321,7 @@ app.use((err, req, res, next) => {
 // 404 / 500
 app.use((req, res) => {
   res.status(404).send(
-    pages.messagePage({
+    pages.messagePage({ source: sourceFromReq(req),
       title: '页面不存在',
       kicker: '404 / NOT FOUND',
       message: '你访问的页面不存在或已被移动。',
@@ -1286,7 +1332,7 @@ app.use((err, req, res, next) => {
   console.error('[loginapp] error:', err);
   if (res.headersSent) return next(err);
   res.status(500).send(
-    pages.messagePage({
+    pages.messagePage({ source: sourceFromReq(req),
       title: '服务暂时不可用',
       kicker: '500 / ERROR',
       message: '服务器开小差了，请稍后再试。',
