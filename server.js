@@ -208,7 +208,7 @@ function ssoResumeOr(res, req, fallback) {
 // 登录来源区分：明旸岛（mingyang-island）与学桥（studybridge）各自走
 // /sso/authorize 带 client_id 进来，待续请求存在 sso_pending cookie 里。
 // 顶部不做可见标识，登录成功后 ssoResumeOr 自动跳回对应应用；
-// 无来源（直接访问登录站）登录后进 /dashboard 选择页，不再默认塞进学桥。
+// 无来源（直接访问登录站）默认来源按学桥处理，登录后自动进学桥。
 const SSO_SOURCES = {
   island: { client_id: 'mingyang-island', redirect_uri: 'https://my.mingyanginfo.com/auth/callback' },
   xueqiao: { client_id: 'studybridge', redirect_uri: 'https://x.mingyanginfo.com/api/auth/sso/callback' },
@@ -867,16 +867,13 @@ app.post('/setup-2fa/:method', express.urlencoded({ extended: false }), csrfGuar
 });
 
 // 登录完成后的落点：有来源（明旸岛/学桥待续请求）自动续接回对应应用；
-// 无来源（直接访问登录站）显示去向选择页，明旸岛/学桥二选一自动跳转，
-// 不再默认塞进学桥让从明旸岛来的人找不着北。
+// 无来源（直接访问登录站）默认来源是学桥，自动跳转学桥。
 app.get('/dashboard', (req, res) => {
   const s = req.session;
   if (s.state === 'setup_2fa') return res.redirect('/setup-2fa');
   if (s.state === 'pending_2fa') return res.redirect('/2fa');
   if (s.state !== 'authed' || !s.user_id) return res.redirect('/');
-  const resume = ssoResumeOr(res, req, null);
-  if (resume) return res.redirect(resume);
-  res.send(pages.destinationPage({ csrf: s.csrf_token, username: s.user ? s.user.username : '' }));
+  res.redirect(ssoResumeOr(res, req, config.defaultRedirect));
 });
 
 // ---------- 账号设置：用户自行上传 / 更换 / 移除头像 ----------
@@ -935,7 +932,7 @@ async function accountView(req, res, { notice = '', error = '' } = {}) {
       lastLogin: fmtDateTime(user.last_login_at),
       joined: fmtDateTime(user.created_at),
       avatarUpdated: fmtDateTime(user.avatar_updated_at),
-      homeHref: '/dashboard',
+      homeHref: config.defaultRedirect,
       avatarEnabled: true,
       notice,
       error,
