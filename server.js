@@ -33,7 +33,7 @@ function captchaError(res) {
   } else if (codes.indexOf('timeout-or-duplicate') >= 0) {
     // token 是一次性的、5 分钟过期：页面停留过久 / 后退复用旧 token / 重复提交都会命中这里。
     base = '人机验证已失效（页面停留过久或重复提交），请刷新页面后重试。';
-  } else if (reason.indexOf('network') === 0 || reason.indexOf('http-') === 0) {
+  } else if (reason.indexOf('network') >= 0 || reason.indexOf('http-') >= 0) {
     // 校验接口本身不可达，不是用户的问题——文案别误导成「你没通过」。
     base = '人机验证服务暂时不可用，请稍后重试。';
   } else {
@@ -48,7 +48,7 @@ function captchaErrCode(res) {
   const reason = (res && res.reason) || '';
   if (reason === 'missing-token') return 'nocap';
   if (codes.indexOf('timeout-or-duplicate') >= 0) return 'expired';
-  if (reason.indexOf('network') === 0 || reason.indexOf('http-') === 0) return 'down';
+  if (reason.indexOf('network') >= 0 || reason.indexOf('http-') >= 0) return 'down';
   return 'robot';
 }
 function captchaQueryError(qErr) {
@@ -230,21 +230,13 @@ function csrfGuard(req, res, next) {
     given.length === expect.length &&
     crypto.timingSafeEqual(Buffer.from(given), Buffer.from(expect));
   if (!ok) {
-    return res.status(403).send(
-      pages.messagePage({
-        title: '请求被拒绝',
-        kicker: 'CSRF / 403',
-        message: '表单校验失败，请返回重新提交。',
-      })
-    );
+    // 会话已被轮换/重建时旧表单的 token 必然对不上（例如登录 POST 在途时
+    // 用户刷新、或旧标签页提交）。不给 403 死页：跳回 / 由会话状态机送到
+    // 当前该去的界面（已认证→应用、待 2FA→/2fa、匿名→登录页带新 token）。
+    console.warn(`[loginapp] CSRF 校验失败，已跳回状态机: ${req.method} ${req.path}`);
+    return res.redirect('/?e=csrf');
   }
   next();
-}
-
-function timingSafeEqualStr(a, b) {
-  const ba = Buffer.from(String(a));
-  const bb = Buffer.from(String(b));
-  return ba.length === bb.length && crypto.timingSafeEqual(ba, bb);
 }
 
 const USERNAME_RE = /^[a-zA-Z0-9_]{3,24}$/;
@@ -364,21 +356,34 @@ app.post('/admin/api/reset-password', express.json(), async (req, res) => {
   return res.json({ ok: true });
 });
 
+// 会话状态机：中间状态一律送回当前步骤，避免各界面链接互相打转
+// （例如重置流程中点「换个账号」跳 /forgot-password 又被弹回验证码页）。
+function stateRedirect(s) {
+  switch (s.state) {
+    case 'authed': return '/dashboard';
+    case 'pending_2fa': return '/2fa';
+    case 'setup_2fa': return '/setup-2fa';
+    case 'reset_code': return '/forgot-password/code';
+    case 'reset_set': return '/forgot-password/reset';
+    case 'change_password': return '/change-password';
+    default: return null;
+  }
+}
+
 // 登录页
 app.get('/', (req, res) => {
   const s = req.session;
-  if (s.state === 'authed') return res.redirect('/dashboard');
-  if (s.state === 'pending_2fa') return res.redirect('/2fa');
-  if (s.state === 'setup_2fa') return res.redirect('/setup-2fa');
-  if (s.state === 'reset_code') return res.redirect('/forgot-password/code');
-  if (s.state === 'reset_set') return res.redirect('/forgot-password/reset');
-  if (s.state === 'change_password') return res.redirect('/change-password');
-  const loggedOut = req.query.bye === '1';
-  const reset = req.query.reset === '1';
+  const dest = stateRedirect(s);
+  if (dest) return res.redirect(dest);
+  const notice =
+    req.query.reset === '1' ? '密码已重置成功，请使用新密码登录。'
+    : req.query.bye === '1' ? '已安全退出。'
+    : req.query.e === 'csrf' ? '页面已过期，请重新提交。'
+    : '';
   res.send(
     pages.loginPage({
       csrf: s.csrf_token,
-      notice: reset ? '密码已重置成功，请使用新密码登录。' : loggedOut ? '已安全退出。' : '',
+      notice,
       error: req.query.locked === '1' ? '尝试过于频繁，账号已临时锁定，请稍后再试。' : '',
     })
   );
@@ -395,7 +400,7 @@ app.post('/login', express.urlencoded({ extended: false }), csrfGuard, async (re
     return res.redirect('/?locked=1');
   }
 
-  const ts = await verifyTurnstile(req.body['cf-turnstile-response'] || req.body['h-captcha-response'], ip, 'login');
+  const ts = await verifyTurnstile(req.body, ip, 'login');
   if (!ts.ok) {
     logCaptchaFail('/login', ts);
     return res.status(400).send(
@@ -614,7 +619,8 @@ app.post('/2fa', express.urlencoded({ extended: false }), csrfGuard, async (req,
 
 // 注册
 app.get('/register', (req, res) => {
-  if (req.session.state === 'authed') return res.redirect('/dashboard');
+  const dest = stateRedirect(req.session);
+  if (dest) return res.redirect(dest);
   res.send(pages.registerPage({ csrf: req.session.csrf_token }));
 });
 
@@ -635,7 +641,7 @@ app.post('/register', express.urlencoded({ extended: false }), csrfGuard, async 
     return fail('该 IP 注册过于频繁，请一小时后再试。', 429);
   }
 
-  const ts = await verifyTurnstile(req.body['cf-turnstile-response'] || req.body['h-captcha-response'], ip, 'register');
+  const ts = await verifyTurnstile(req.body, ip, 'register');
   if (!ts.ok) {
     logCaptchaFail('/register', ts);
     return fail(captchaError(ts));
@@ -1015,11 +1021,17 @@ function resetUserId(req) {
 }
 
 // 第一步：输入账号标识（用户名或邮箱）
-app.get('/forgot-password', (req, res) => {
+app.get('/forgot-password', async (req, res) => {
   const s = req.session;
-  if (s.state === 'authed') return res.redirect('/dashboard');
-  if (s.state === 'reset_code') return res.redirect('/forgot-password/code');
-  if (s.state === 'reset_set') return res.redirect('/forgot-password/reset');
+  // 「换个账号 / 重新开始」：清掉重置中间状态，回到第一步（否则状态机
+  // 会把人弹回验证码/设新密码页，链接点了等于没点）。
+  if (req.query.restart === '1' && (s.state === 'reset_code' || s.state === 'reset_set')) {
+    req.session = await rotateSession(s.id, { state: 'anonymous' });
+    setSessionCookie(res, req.session.id);
+    return res.redirect('/forgot-password');
+  }
+  const dest = stateRedirect(s);
+  if (dest) return res.redirect(dest);
   res.send(pages.forgotPasswordPage({ csrf: s.csrf_token }));
 });
 
@@ -1029,7 +1041,7 @@ app.post('/forgot-password', express.urlencoded({ extended: false }), csrfGuard,
   const ip = req.ip || '';
   const ident = String(req.body.account || '').trim().toLowerCase();
 
-  const ts = await verifyTurnstile(req.body['cf-turnstile-response'] || req.body['h-captcha-response'], ip, 'forgot');
+  const ts = await verifyTurnstile(req.body, ip, 'forgot');
   if (!ts.ok) {
     logCaptchaFail('/forgot-password', ts);
     return res.status(400).send(
