@@ -432,6 +432,15 @@ a.method-choice:hover {
 .g-recaptcha { flex: none; }
 /* 发码+填码同页：填码表单与上方发码区隔开 */
 .code-verify-form { margin-top: 24px; padding-top: 22px; border-top: 1px solid var(--line); }
+/* 已发码后折叠的重新发送入口 */
+.resend-details { margin-top: 6px; }
+.resend-details summary {
+  cursor: pointer; text-align: center;
+  font-family: var(--font-mono); font-size: 12.5px; letter-spacing: .06em;
+  color: var(--mute); text-decoration: underline; text-underline-offset: 4px;
+}
+.resend-details summary:hover { color: var(--accent-soft); }
+.resend-details[open] summary { margin-bottom: 10px; }
 /* 挂件加载守卫的提示行（加载中/加载失败），Turnstile 与 reCAPTCHA 共用 */
 .recaptcha-tip,
 .captcha-tip { margin: 6px 0 0; text-align: center; }

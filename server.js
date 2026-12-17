@@ -489,6 +489,7 @@ app.get('/2fa', async (req, res) => {
       method,
       target: mfaTarget(s.user, method),
       notice: hasCode ? `验证码已发送至 ${mfaTarget(s.user, method)}，10 分钟内有效。` : '',
+      codeSent: hasCode,
       error: req.query.e === 'sendfail' ? '验证码发送失败，请稍后重试。' : pageError,
     })
   );
@@ -593,6 +594,7 @@ app.post('/2fa', express.urlencoded({ extended: false }), csrfGuard, async (req,
       username: uname,
       method,
       target: mfaTarget(s.user, method),
+      codeSent: method !== 'totp',
       error:
         method === 'totp'
           ? `动态口令不正确（剩余 ${after.remaining} 次尝试）。`
@@ -779,6 +781,7 @@ app.get('/setup-2fa/:method', async (req, res) => {
       target: mfaTarget(s.user, method),
       username: s.user.username,
       notice: hasCode ? `验证码已发送至 ${mfaTarget(s.user, method)}，10 分钟内有效。` : '',
+      codeSent: hasCode,
       error:
         req.query.e === '1' ? '验证码不正确，请重试。'
         : req.query.e === 'sendfail' ? '验证码发送失败，请稍后重试。'
@@ -1060,6 +1063,7 @@ app.get('/forgot-password/code', async (req, res) => {
       username: user.username,
       target: mfaTarget(user, 'email'),
       notice: hasCode ? `验证码已发送至 ${mfaTarget(user, 'email')}，10 分钟内有效。` : '',
+      codeSent: hasCode,
       error: req.query.e === 'sendfail' ? '验证码发送失败，请稍后重试。' : captchaQueryError(req.query.e),
     })
   );
@@ -1103,6 +1107,7 @@ app.post('/forgot-password/code', express.urlencoded({ extended: false }), csrfG
         csrf: s.csrf_token,
         username: user.username,
         target: mfaTarget(user, 'email'),
+        codeSent: true,
         error: '验证码不正确或已过期，请重试。',
       })
     );
