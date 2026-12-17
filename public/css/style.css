@@ -69,6 +69,10 @@
   --line-strong: rgb(23 23 27 / .24);
   --accent: #1d67ea;
   --accent-soft: #1a5adf;
+  --accent-ink: #f7f9ff;
+  --radius-btn: 6px;
+  --bevel: rgb(255 255 255 / .7);
+  --press: inset 0 2px 4px rgb(23 23 27 / .12);
   --err: #e5484d;
   --card-shadow: 0 28px 90px rgb(23 23 27 / .14);
   --glass-bg: rgb(244 241 234 / .62);
@@ -88,6 +92,9 @@ html.dark {
   --line-strong: rgb(236 234 228 / .18);
   --accent: #1d67ea;
   --accent-soft: #6ea8ff;
+  --accent-ink: #f5f8ff;
+  --bevel: rgb(255 255 255 / .05);
+  --press: inset 0 2px 5px rgb(0 0 0 / .35);
   --card-shadow: 0 28px 90px rgb(0 0 0 / .34);
   --glass-bg: rgb(10 10 12 / .55);
 }
@@ -275,34 +282,95 @@ html.dark .theme-btn .icon-moon { display: none; }
 }
 
 /* ---------- 按钮（规范 §5：2px 方角、mono、hover 上浮） ---------- */
+/* 按钮质感与学桥（studybridge）同款：尺寸令牌挂在 .btn 上、变体只改变量；
+   顶缘受光（--bevel）给方块厚度，悬停只给真指针设备且不浮起，
+   按下才沉 1px 带 --press 内阴影，焦点环静止态预留宽度不挤动相邻元素，
+   loading 用 aria-busy 转圈且文字透明撑住宽度（SUBMIT_GUARD 触发）。 */
 .btn {
-  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
-  font-family: var(--font-mono); font-size: 13px; letter-spacing: .08em;
-  border-radius: 2px; padding: 13px 22px; border: 1px solid transparent;
-  cursor: pointer; text-align: center;
-  transition: transform .3s var(--ease), background-color .3s var(--ease),
-              border-color .3s var(--ease), box-shadow .3s var(--ease), color .3s var(--ease);
+  --btn-h: 2.75rem;
+  --btn-px: 1.375rem;
+  --btn-fs: 0.875rem;
+  --btn-spin: var(--fg);
+  display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem;
+  height: var(--btn-h); padding-inline: var(--btn-px);
+  font-family: var(--font-serifcn); font-size: var(--btn-fs); line-height: 1.2;
+  letter-spacing: 0.02em; white-space: nowrap; text-align: center;
+  border: 1px solid var(--line-strong); border-radius: var(--radius-btn);
+  color: var(--fg); background: transparent;
+  box-shadow: inset 0 1px 0 var(--bevel);
+  cursor: pointer; -webkit-tap-highlight-color: transparent;
+  outline: 2px solid transparent; outline-offset: 2px;
+  transition:
+    background-color 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+    color 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.12s ease-out;
 }
-.btn:hover { transform: translateY(-2px); }
-.btn:active { transform: translateY(0); }
-.btn-block { width: 100%; margin-top: 4px; }
+@media (hover: hover) and (pointer: fine) {
+  .btn:not(:disabled):not([aria-disabled="true"]):hover {
+    background: color-mix(in srgb, var(--fg) 4%, transparent);
+    border-color: color-mix(in srgb, var(--accent) 50%, var(--line-strong));
+  }
+}
+.btn:active {
+  transform: translateY(1px);
+  background: color-mix(in srgb, var(--fg) 8%, transparent);
+  box-shadow: var(--press);
+  transition-duration: 0.06s;
+}
+.btn:focus-visible { outline-color: var(--accent); }
+.btn:disabled, .btn[aria-disabled="true"] {
+  opacity: 0.5; cursor: not-allowed; transform: none; box-shadow: none;
+}
+.btn[aria-busy="true"], .btn.is-loading {
+  position: relative; color: transparent; cursor: progress; pointer-events: none;
+}
+.btn[aria-busy="true"] > *, .btn.is-loading > * { visibility: hidden; }
+.btn[aria-busy="true"]:disabled, .btn.is-loading:disabled { opacity: 1; }
+.btn[aria-busy="true"]::after, .btn.is-loading::after {
+  content: ""; position: absolute; width: 1em; height: 1em; border-radius: 9999px;
+  border: 2px solid color-mix(in srgb, var(--btn-spin) 26%, transparent);
+  border-top-color: var(--btn-spin);
+  animation: btn-spin 0.7s linear infinite;
+}
+@keyframes btn-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .btn[aria-busy="true"]::after, .btn.is-loading::after { animation: none; }
+}
 .btn-primary {
-  background: var(--accent); color: #fff;
+  --btn-spin: var(--accent-ink);
+  background: var(--accent); border-color: var(--accent); color: var(--accent-ink);
+  box-shadow:
+    inset 0 1px 0 var(--bevel),
+    0 1px 3px color-mix(in srgb, var(--accent) 30%, transparent);
 }
-.btn-primary:hover {
-  background: var(--accent-soft);
-  box-shadow: 0 10px 34px rgb(29 103 234 / .35);
+@media (hover: hover) and (pointer: fine) {
+  .btn-primary:not(:disabled):not([aria-disabled="true"]):hover {
+    background: color-mix(in srgb, var(--accent) 88%, white);
+    border-color: color-mix(in srgb, var(--accent) 72%, white);
+    box-shadow:
+      inset 0 1px 0 var(--bevel),
+      0 6px 20px -8px color-mix(in srgb, var(--accent) 60%, transparent);
+  }
 }
-.btn-ghost {
-  background: transparent; color: var(--fg); border-color: var(--line-strong);
+.btn-primary:active {
+  background: color-mix(in srgb, var(--accent) 88%, black);
+  border-color: color-mix(in srgb, var(--accent) 84%, black);
+  box-shadow: inset 0 1px 0 var(--bevel), var(--press);
 }
-.btn-ghost:hover {
-  border-color: rgb(110 168 255 / .55);
-  box-shadow: inset 0 0 14px rgb(29 103 234 / .08);
+.btn-ghost { border-color: transparent; color: var(--mute); box-shadow: none; }
+@media (hover: hover) and (pointer: fine) {
+  .btn-ghost:not(:disabled):not([aria-disabled="true"]):hover {
+    color: var(--fg); border-color: var(--line-strong);
+    background: color-mix(in srgb, var(--fg) 3%, transparent);
+  }
 }
-.btn:focus-visible, a:focus-visible, .theme-btn:focus-visible, .field input:focus-visible {
-  outline: 2px solid var(--accent-soft); outline-offset: 2px;
+.btn-sm { --btn-h: 2.25rem; --btn-px: 0.875rem; --btn-fs: 0.8125rem; }
+@media (pointer: coarse) {
+  .btn-sm { --btn-h: 2.75rem; --btn-px: 1.125rem; --btn-fs: 0.875rem; }
 }
+.btn-block { width: 100%; }
 
 /* 人机验证组件与表单等宽对齐：
    旧版 flex 居中 + 内层 shrink-wrap，Turnstile flexible 尺寸只能拿到
@@ -413,7 +481,6 @@ a.method-choice:hover {
   font-family: var(--font-mono); font-size: 11px; letter-spacing: .04em;
   color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-.btn-sm { padding: 9px 16px; font-size: 12px; }
 /* 文件输入视觉隐藏但保留可聚焦性（label 触发；键盘用户仍可 Tab 到） */
 .visually-hidden {
   position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
@@ -431,16 +498,17 @@ a.method-choice:hover {
 .recaptcha-wrap { width: 100%; margin: 10px 0 14px; min-height: 78px; }
 .g-recaptcha { flex: none; }
 /* 发码+填码同页：填码表单与上方发码区隔开 */
-.code-verify-form { margin-top: 24px; padding-top: 22px; border-top: 1px solid var(--line); }
-/* 已发码后折叠的重新发送入口 */
-.resend-details { margin-top: 6px; }
-.resend-details summary {
-  cursor: pointer; text-align: center;
-  font-family: var(--font-mono); font-size: 12.5px; letter-spacing: .06em;
-  color: var(--mute); text-decoration: underline; text-underline-offset: 4px;
-}
-.resend-details summary:hover { color: var(--accent-soft); }
-.resend-details[open] summary { margin-bottom: 10px; }
+/* 验证码三段式：上方验证码框、中间人机验证框、下面确定框。
+   两个 form display:contents 摊平后由 flex order 排布。 */
+.code-entry { display: flex; flex-direction: column; }
+.code-entry form { display: contents; }
+.code-field { order: 1; margin-bottom: 0; }
+.code-entry .recaptcha-wrap { order: 2; margin: 18px 0; }
+.code-confirm { order: 3; }
+.code-entry .captcha-tip { order: 4; margin-top: 14px; }
+.code-row { display: flex; gap: 10px; align-items: stretch; }
+.code-row .otp-input { flex: 1 1 auto; min-width: 0; }
+.btn-send-code { flex: none; border-color: var(--line-strong); color: var(--fg); }
 /* 挂件加载守卫的提示行（加载中/加载失败），Turnstile 与 reCAPTCHA 共用 */
 .recaptcha-tip,
 .captcha-tip { margin: 6px 0 0; text-align: center; }
