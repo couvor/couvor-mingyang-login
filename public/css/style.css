@@ -405,7 +405,7 @@ html.dark .form-error, html.dark .form-notice {
 .cf-turnstile { flex: none; }
 .cf-turnstile iframe { display: block; width: 100% !important; }
 #hcaptcha-host { flex: none; margin: 0; }
-#hcaptcha-host iframe { display: block; width: 100% !important; height: 100% !important; }
+#hcaptcha-host iframe { display: block; width: 300px !important; height: 78px !important; }
 /* ---------- 链接下划线滑入（规范 §8） ---------- */
 .link-slide {
   position: relative; color: var(--fg);
