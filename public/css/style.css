@@ -189,11 +189,20 @@ html.dark .theme-btn .icon-moon { display: none; }
   width: min(420px, 100%);
   border: 1px solid var(--line-strong);
   border-radius: 16px;
-  background: var(--glass-bg);
+  /* 亮色卡片用白色液态玻璃，不用米黄；暗色仍用深色玻璃 */
+  background: rgb(255 255 255 / .78);
   -webkit-backdrop-filter: blur(18px) saturate(1.15);
           backdrop-filter: blur(18px) saturate(1.15);
-  box-shadow: var(--card-shadow);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / .9),
+    var(--card-shadow);
   padding: 42px 38px 36px;
+}
+html.dark .form-card {
+  background: var(--glass-bg);
+  box-shadow:
+    inset 0 1px 0 var(--bevel),
+    var(--card-shadow);
 }
 .form-card-wide { width: min(520px, 100%); }
 
@@ -393,7 +402,8 @@ html.dark .form-error, html.dark .form-notice {
 .turnstile-wrap { width: 100%; margin: 4px 0 18px; min-height: 65px; }
 .cf-turnstile { width: 100% !important; }
 .cf-turnstile iframe { display: block; width: 100% !important; }
-#hcaptcha-host { flex: none; }
+#hcaptcha-host { flex: none; margin: 0; }
+#hcaptcha-host iframe { display: block; width: 100% !important; height: 100% !important; }
 /* 人机验证挂件同款液态玻璃外框：挂件在跨域 iframe 里，内部样式改不了，
    玻璃效果做在容器层——半透明玻璃底 + 背景模糊 + 发丝边 + 圆角裁切，
    ::after 叠一层顶缘受光与底缘暗线压在挂件上，质感与卡片/按钮一致。
