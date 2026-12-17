@@ -867,13 +867,19 @@ app.post('/setup-2fa/:method', express.urlencoded({ extended: false }), csrfGuar
 });
 
 // 登录完成后的落点：有来源（明旸岛/学桥待续请求）自动续接回对应应用；
-// 无来源（直接访问登录站）默认来源是学桥，自动跳转学桥。
-app.get('/dashboard', (req, res) => {
+// 无来源（直接访问登录站）默认来源是学桥。登录成功先落中转页再自动跳转：
+// 静默跨域 302 一旦连接挂住，用户只能对着转圈干等（2026-12-18 test1 实测）。
+// 中转页明示已成功与去向，1.5 秒自动跳，手动按钮兜底，8 秒未走成给提示。
+app.get('/dashboard', async (req, res) => {
   const s = req.session;
   if (s.state === 'setup_2fa') return res.redirect('/setup-2fa');
   if (s.state === 'pending_2fa') return res.redirect('/2fa');
   if (s.state !== 'authed' || !s.user_id) return res.redirect('/');
-  res.redirect(ssoResumeOr(res, req, config.defaultRedirect));
+  const pending = ssoPendingFrom(req);
+  const target = ssoResumeOr(res, req, config.defaultRedirect);
+  const targetLabel = pending && pending.client_id === 'mingyang-island' ? '明旸岛' : '学桥';
+  const user = await db.prepare('SELECT username FROM users WHERE id = ?').get(s.user_id);
+  res.send(pages.successPage({ username: user ? user.username : '', target, targetLabel }));
 });
 
 // ---------- 账号设置：用户自行上传 / 更换 / 移除头像 ----------
