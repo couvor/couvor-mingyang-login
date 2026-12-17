@@ -232,7 +232,7 @@ function captureSource(req, res) {
     'Set-Cookie',
     `${SSO_PENDING_COOKIE}=${encodeURIComponent(pending)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=3600${config.session.secure ? '; Secure' : ''}`
   );
-  // 让本次请求后续的 sourceFromReq 立刻能读到
+  // 让本次请求后续读 sso_pending 时立刻能读到
   req.headers.cookie = `${req.headers.cookie ? req.headers.cookie + '; ' : ''}${SSO_PENDING_COOKIE}=${encodeURIComponent(pending)}`;
 }
 
@@ -876,7 +876,7 @@ app.get('/dashboard', (req, res) => {
   if (s.state !== 'authed' || !s.user_id) return res.redirect('/');
   const resume = ssoResumeOr(res, req, null);
   if (resume) return res.redirect(resume);
-  res.send(pages.destinationPage({ csrf: s.csrf_token, username: s.user ? s.user.username : '', source: sourceFromReq(req) }));
+  res.send(pages.destinationPage({ csrf: s.csrf_token, username: s.user ? s.user.username : '' }));
 });
 
 // ---------- 账号设置：用户自行上传 / 更换 / 移除头像 ----------
