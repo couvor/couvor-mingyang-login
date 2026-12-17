@@ -304,11 +304,15 @@ html.dark .theme-btn .icon-moon { display: none; }
   outline: 2px solid var(--accent-soft); outline-offset: 2px;
 }
 
-/* Turnstile 容器 */
-/* 验证组件居中：flex 居中 + 内层不超宽，手机上挂件（最小 300px）也不贴左 */
-.turnstile-wrap { display: flex; justify-content: center; margin: 4px 0 18px; min-height: 65px; }
-.turnstile-wrap > div { max-width: 100%; }
-.turnstile-wrap iframe { display: block; margin: 0 auto; }
+/* 人机验证组件与表单等宽对齐：
+   旧版 flex 居中 + 内层 shrink-wrap，Turnstile flexible 尺寸只能拿到
+   内容宽 300px，桌面表单内容宽 342px，于是左右各差 21px 始终对不齐。
+   现在容器撑满表单宽，Turnstile 挂件 width:100% 真正撑满；
+   hCaptcha（300px 固定）由 CAPTCHA_FIT_SCRIPT 等比缩放到容器宽。 */
+.turnstile-wrap { width: 100%; margin: 4px 0 18px; min-height: 65px; }
+.cf-turnstile { width: 100% !important; }
+.cf-turnstile iframe { display: block; width: 100% !important; }
+#hcaptcha-host { flex: none; }
 
 /* ---------- 链接下划线滑入（规范 §8） ---------- */
 .link-slide {
@@ -422,8 +426,12 @@ a.method-choice:hover {
 
 /* 重发验证码：次级文字按钮 */
 .resend-form { margin-top: 14px; text-align: center; }
-/* Google reCAPTCHA v2 挂件：在表单内居中 */
-.recaptcha-wrap { display: flex; justify-content: center; margin: 10px 0 4px; }
+/* Google reCAPTCHA v2 挂件（304px 固定）：容器撑满表单宽，
+   挂件由 CAPTCHA_FIT_SCRIPT 等比缩放到与输入框等宽 */
+.recaptcha-wrap { width: 100%; margin: 10px 0 14px; min-height: 78px; }
+.g-recaptcha { flex: none; }
+/* 发码+填码同页：填码表单与上方发码区隔开 */
+.code-verify-form { margin-top: 24px; padding-top: 22px; border-top: 1px solid var(--line); }
 /* 挂件加载守卫的提示行（加载中/加载失败），Turnstile 与 reCAPTCHA 共用 */
 .recaptcha-tip,
 .captcha-tip { margin: 6px 0 0; text-align: center; }

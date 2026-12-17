@@ -479,21 +479,17 @@ app.get('/2fa', async (req, res) => {
     );
   }
 
-  // 邮箱/手机：不再自动发码——必须先通过 Google reCAPTCHA（POST /2fa/send）才会真正发送。
-  // 已有未过期验证码（刚发过或刷新页面）时直接显示输入框（输验证码页不挂人机验证）；
-  // ?resend=1（「重新发送验证码」）回到发送前页，重新过一次人机验证再发。
+  // 邮箱/手机：发码与填码同一页。发码必须先通过 Google reCAPTCHA
+  // （POST /2fa/send），填码直接在同页下方提交，重发再点一次发送即可。
   const hasCode = await mfa.hasValidCode(method, s.user.id);
-  const resend = String(req.query.resend || '') === '1';
-  const needSend = !hasCode || resend;
   res.send(
     pages.twofaPage({
       csrf: s.csrf_token,
       username: s.user.username,
       method,
       target: mfaTarget(s.user, method),
-      notice: needSend ? '' : `验证码已发送至 ${mfaTarget(s.user, method)}，10 分钟内有效。`,
-      error: pageError,
-      needSend,
+      notice: hasCode ? `验证码已发送至 ${mfaTarget(s.user, method)}，10 分钟内有效。` : '',
+      error: req.query.e === 'sendfail' ? '验证码发送失败，请稍后重试。' : pageError,
     })
   );
 });
@@ -511,29 +507,17 @@ app.post('/2fa/send', express.urlencoded({ extended: false }), csrfGuard, async 
   const cap = await verifyRecaptcha(req.body['g-recaptcha-response'], ip);
   if (!cap.ok) {
     console.warn('[loginapp] /2fa/send reCAPTCHA 校验失败:', cap.reason, cap.codes || '');
-    return res.redirect(`/2fa?e=${captchaErrCode(cap)}&resend=1`);
+    return res.redirect(`/2fa?e=${captchaErrCode(cap)}`);
   }
 
-  let notice = '';
-  let devCode = null;
   try {
-    const r = await mfa.issueCode(method, s.user);
-    notice = `验证码已重新发送至 ${mfaTarget(s.user, method)}。`;
-    devCode = r.devCode;
+    await mfa.issueCode(method, s.user);
   } catch (e) {
-    console.error('[loginapp] 重发验证码失败:', e);
-    notice = '验证码发送失败，请稍后重试。';
+    console.error('[loginapp] 发送验证码失败:', e);
+    return res.redirect('/2fa?e=sendfail');
   }
-  res.send(
-    pages.twofaPage({
-      csrf: s.csrf_token,
-      username: s.user.username,
-      method,
-      target: mfaTarget(s.user, method),
-      notice,
-      devCode,
-    })
-  );
+  // 回到同一页（发码+填码同页），刷新也不会重复发码
+  res.redirect('/2fa?sent=1');
 });
 
 app.post('/2fa', express.urlencoded({ extended: false }), csrfGuard, async (req, res) => {
@@ -786,20 +770,19 @@ app.get('/setup-2fa/:method', async (req, res) => {
   if (userMfaMethod(s.user)) return res.redirect('/dashboard');
   if (!methodEnabled(method)) return res.redirect('/setup-2fa?e=1');
 
-  // 不再自动发码——必须先通过 Google reCAPTCHA（POST /setup-2fa/:method/send）才会真正发送。
-  // 输验证码页不挂人机验证；?resend=1（「重新发送验证码」）回发送前页重新验证。
+  // 发码与填码同一页（同 /2fa）：发码先过 reCAPTCHA，填码在同页下方。
   const hasCode = await mfa.hasValidCode(method, s.user.id);
-  const resend = String(req.query.resend || '') === '1';
-  const needSend = !hasCode || resend;
   res.send(
     pages.setupCodePage({
       csrf: s.csrf_token,
       method,
       target: mfaTarget(s.user, method),
       username: s.user.username,
-      notice: needSend ? '' : `验证码已发送至 ${mfaTarget(s.user, method)}，10 分钟内有效。`,
-      error: req.query.e === '1' ? '验证码不正确，请重试。' : captchaQueryError(req.query.e),
-      needSend,
+      notice: hasCode ? `验证码已发送至 ${mfaTarget(s.user, method)}，10 分钟内有效。` : '',
+      error:
+        req.query.e === '1' ? '验证码不正确，请重试。'
+        : req.query.e === 'sendfail' ? '验证码发送失败，请稍后重试。'
+        : captchaQueryError(req.query.e),
     })
   );
 });
@@ -818,29 +801,16 @@ app.post('/setup-2fa/:method/send', express.urlencoded({ extended: false }), csr
   const cap = await verifyRecaptcha(req.body['g-recaptcha-response'], ip);
   if (!cap.ok) {
     console.warn('[loginapp] /setup-2fa send reCAPTCHA 校验失败:', cap.reason, cap.codes || '');
-    return res.redirect(`/setup-2fa/${method}?e=${captchaErrCode(cap)}&resend=1`);
+    return res.redirect(`/setup-2fa/${method}?e=${captchaErrCode(cap)}`);
   }
 
-  let notice = '';
-  let devCode = null;
   try {
-    const r = await mfa.issueCode(method, s.user);
-    notice = `验证码已重新发送至 ${mfaTarget(s.user, method)}。`;
-    devCode = r.devCode;
+    await mfa.issueCode(method, s.user);
   } catch (e) {
-    console.error('[loginapp] 重发验证码失败:', e);
-    notice = '验证码发送失败，请稍后重试。';
+    console.error('[loginapp] 发送验证码失败:', e);
+    return res.redirect(`/setup-2fa/${method}?e=sendfail`);
   }
-  res.send(
-    pages.setupCodePage({
-      csrf: s.csrf_token,
-      method,
-      target: mfaTarget(s.user, method),
-      username: s.user.username,
-      notice,
-      devCode,
-    })
-  );
+  res.redirect(`/setup-2fa/${method}?sent=1`);
 });
 
 app.post('/setup-2fa/:method', express.urlencoded({ extended: false }), csrfGuard, async (req, res) => {
@@ -1083,15 +1053,14 @@ app.get('/forgot-password/code', async (req, res) => {
   if (s.state !== 'reset_code' || !uid) return res.redirect('/forgot-password');
   const user = await db.prepare('SELECT * FROM users WHERE id = ?').get(uid);
   if (!user) return res.redirect('/forgot-password');
-  const needSend = !(await mfa.hasValidResetCode(user.id));
-  const pageError = captchaQueryError(req.query.e);
+  const hasCode = await mfa.hasValidResetCode(user.id);
   res.send(
     pages.forgotCodePage({
       csrf: s.csrf_token,
       username: user.username,
       target: mfaTarget(user, 'email'),
-      needSend,
-      error: pageError,
+      notice: hasCode ? `验证码已发送至 ${mfaTarget(user, 'email')}，10 分钟内有效。` : '',
+      error: req.query.e === 'sendfail' ? '验证码发送失败，请稍后重试。' : captchaQueryError(req.query.e),
     })
   );
 });
@@ -1111,25 +1080,13 @@ app.post('/forgot-password/send', express.urlencoded({ extended: false }), csrfG
     return res.redirect(`/forgot-password/code?e=${captchaErrCode(cap)}`);
   }
 
-  let notice = '';
-  let devCode = null;
   try {
-    const r = await mfa.issueResetCode(user);
-    notice = `验证码已重新发送至 ${mfaTarget(user, 'email')}。`;
-    devCode = r.devCode;
+    await mfa.issueResetCode(user);
   } catch (e) {
-    console.error('[loginapp] 重置密码重发验证码失败:', e);
-    notice = '验证码发送失败，请稍后重试。';
+    console.error('[loginapp] 重置密码发送验证码失败:', e);
+    return res.redirect('/forgot-password/code?e=sendfail');
   }
-  res.send(
-    pages.forgotCodePage({
-      csrf: s.csrf_token,
-      username: user.username,
-      target: mfaTarget(user, 'email'),
-      notice,
-      devCode,
-    })
-  );
+  res.redirect('/forgot-password/code?sent=1');
 });
 
 app.post('/forgot-password/code', express.urlencoded({ extended: false }), csrfGuard, async (req, res) => {
