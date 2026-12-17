@@ -273,7 +273,7 @@ html.dark .form-card {
   line-height: 1.7;
   transition: opacity .45s var(--ease), transform .45s var(--ease);
 }
-.form-notice.is-dismissing { opacity: 0; transform: translateY(-4px); }
+.form-notice.is-dismissing, .form-error.is-dismissing { opacity: 0; transform: translateY(-4px); }
 html.dark .form-error, html.dark .form-notice {
   box-shadow:
     inset 0 1px 0 var(--bevel),
