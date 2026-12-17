@@ -250,20 +250,33 @@ html.dark .theme-btn .icon-moon { display: none; }
   text-align: center;
 }
 
-.form-error {
-  font-family: var(--font-mono); font-size: 11px; letter-spacing: .05em;
-  color: var(--err);
-  border: 1px solid rgb(229 72 77 / .3); border-radius: 2px;
-  background: rgb(229 72 77 / .06);
-  padding: 10px 12px; margin-bottom: 16px;
+/* 提示/错误方框与全站同款液态玻璃：半透明玻璃底 + 背景模糊饱和 +
+   发丝边 + 顶缘受光，圆角与按钮一致；语义色只做染色，不再是扁平色块 */
+.form-error, .form-notice {
+  font-family: var(--font-sans); font-size: 13px; letter-spacing: .02em;
+  border: 1px solid; border-radius: var(--radius-btn);
+  -webkit-backdrop-filter: blur(18px) saturate(1.15);
+          backdrop-filter: blur(18px) saturate(1.15);
+  box-shadow:
+    inset 0 1px 0 var(--bevel),
+    0 6px 18px -12px rgb(23 23 27 / .35);
+  padding: 11px 14px; margin-bottom: 16px;
   line-height: 1.7;
 }
+html.dark .form-error, html.dark .form-notice {
+  box-shadow:
+    inset 0 1px 0 var(--bevel),
+    0 6px 18px -12px rgb(0 0 0 / .6);
+}
+.form-error {
+  color: var(--err);
+  border-color: color-mix(in srgb, var(--err) 38%, transparent);
+  background: color-mix(in srgb, var(--err) 7%, var(--glass-bg));
+}
 .form-notice {
-  font-family: var(--font-mono); font-size: 11px; letter-spacing: .05em;
   color: var(--accent-soft);
-  border: 1px solid rgb(29 103 234 / .3); border-radius: 2px;
-  background: rgb(29 103 234 / .07);
-  padding: 10px 12px; margin-bottom: 16px; line-height: 1.7;
+  border-color: color-mix(in srgb, var(--accent) 38%, transparent);
+  background: color-mix(in srgb, var(--accent) 7%, var(--glass-bg));
 }
 .form-foot { margin-top: 24px; font-size: 13px; color: var(--mute); }
 .form-foot a { color: var(--fg); }
@@ -381,6 +394,39 @@ html.dark .theme-btn .icon-moon { display: none; }
 .cf-turnstile { width: 100% !important; }
 .cf-turnstile iframe { display: block; width: 100% !important; }
 #hcaptcha-host { flex: none; }
+/* 人机验证挂件同款液态玻璃外框：挂件在跨域 iframe 里，内部样式改不了，
+   玻璃效果做在容器层——半透明玻璃底 + 背景模糊 + 发丝边 + 圆角裁切，
+   ::after 叠一层顶缘受光与底缘暗线压在挂件上，质感与卡片/按钮一致。
+   不加 padding，挂件左右边仍与输入框严格齐平。 */
+.turnstile-wrap, .recaptcha-wrap {
+  position: relative;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-btn);
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: blur(18px) saturate(1.15);
+          backdrop-filter: blur(18px) saturate(1.15);
+  box-shadow: 0 6px 18px -12px rgb(23 23 27 / .35);
+  overflow: hidden;
+}
+html.dark .turnstile-wrap, html.dark .recaptcha-wrap {
+  box-shadow: 0 6px 18px -12px rgb(0 0 0 / .6);
+}
+.turnstile-wrap::after, .recaptcha-wrap::after {
+  content: ""; position: absolute; inset: 0; z-index: 2;
+  border-radius: inherit; pointer-events: none;
+  box-shadow:
+    inset 0 1px 0 var(--bevel),
+    inset 0 -1px 0 rgb(23 23 27 / .05),
+    inset 1px 0 0 rgb(255 255 255 / .18),
+    inset -1px 0 0 rgb(23 23 27 / .04);
+}
+html.dark .turnstile-wrap::after, html.dark .recaptcha-wrap::after {
+  box-shadow:
+    inset 0 1px 0 var(--bevel),
+    inset 0 -1px 0 rgb(0 0 0 / .3),
+    inset 1px 0 0 rgb(255 255 255 / .06),
+    inset -1px 0 0 rgb(0 0 0 / .2);
+}
 
 /* ---------- 链接下划线滑入（规范 §8） ---------- */
 .link-slide {
