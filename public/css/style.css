@@ -165,21 +165,9 @@ html.dark .theme-btn .icon-moon { display: none; }
 .auth-wrap {
   position: relative; z-index: 1;
   flex: 1 1 auto;
-  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  display: flex; align-items: center; justify-content: center;
   padding: 110px 24px 90px;
 }
-/* 登录来源标识（明旸岛 / 学桥）：与站点 mono 标签语言一致的小药丸，
-   圆点颜色区分来源——明旸岛用岛屿青绿，学桥用品牌蓝 */
-.source-pill {
-  display: inline-flex; align-items: center; gap: 8px;
-  margin-bottom: 18px; padding: 7px 14px;
-  border: 1px solid var(--line-strong); border-radius: 999px;
-  background: var(--glass-bg);
-  font-family: var(--font-mono); font-size: 11.5px; letter-spacing: .12em; color: var(--mute);
-}
-.source-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); flex: none; }
-.source-island .source-dot { background: #2f9e7e; }
-.source-xueqiao .source-dot { background: var(--accent); }
 .site-foot {
   position: static; flex-shrink: 0; z-index: 1;
   text-align: center;
