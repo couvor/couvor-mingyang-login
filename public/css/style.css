@@ -507,8 +507,42 @@ a.method-choice:hover {
 .code-confirm { order: 3; }
 .code-entry .captcha-tip { order: 4; margin-top: 14px; }
 .code-row { display: flex; gap: 10px; align-items: stretch; }
-.code-row .otp-input { flex: 1 1 auto; min-width: 0; }
-.btn-send-code { flex: none; border-color: var(--line-strong); color: var(--fg); }
+/* 输入框与获取按钮同高同圆角：otp 大字号默认行高会把输入框撑到约 65px，
+   按钮只有 44px，两边统一 52px */
+.code-row .otp-input {
+  flex: 1 1 auto; min-width: 0;
+  height: 3.25rem; padding-block: 0; line-height: 1.2;
+  border-radius: var(--radius-btn);
+}
+/* 获取验证码按钮与表单卡片同款液态玻璃：半透明底 + 背景模糊饱和 +
+   发丝边 + 顶缘受光，和 .form-card 的玻璃参数一致 */
+.btn-send-code {
+  --btn-h: 3.25rem;
+  flex: none; color: var(--fg);
+  border-color: var(--line-strong);
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: blur(18px) saturate(1.15);
+          backdrop-filter: blur(18px) saturate(1.15);
+  box-shadow:
+    inset 0 1px 0 var(--bevel),
+    inset 0 -1px 0 rgb(23 23 27 / .04),
+    0 6px 18px -10px rgb(23 23 27 / .35);
+}
+html.dark .btn-send-code {
+  box-shadow:
+    inset 0 1px 0 var(--bevel),
+    inset 0 -1px 0 rgb(0 0 0 / .25),
+    0 6px 18px -10px rgb(0 0 0 / .6);
+}
+@media (hover: hover) and (pointer: fine) {
+  .btn-send-code:not(:disabled):hover {
+    background: color-mix(in srgb, var(--glass-bg) 72%, white);
+    border-color: color-mix(in srgb, var(--accent) 50%, var(--line-strong));
+  }
+  html.dark .btn-send-code:not(:disabled):hover {
+    background: color-mix(in srgb, var(--glass-bg) 78%, white 8%);
+  }
+}
 /* 挂件加载守卫的提示行（加载中/加载失败），Turnstile 与 reCAPTCHA 共用 */
 .recaptcha-tip,
 .captcha-tip { margin: 6px 0 0; text-align: center; }
