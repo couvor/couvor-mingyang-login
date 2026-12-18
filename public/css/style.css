@@ -404,8 +404,8 @@ html.dark .form-error, html.dark .form-notice {
 .turnstile-wrap { width: 100%; margin: 4px 0 18px; min-height: 65px; }
 .cf-turnstile { flex: none; }
 .cf-turnstile iframe { display: block; width: 100% !important; }
-#hcaptcha-host { width: 100%; height: 78px; margin: 0; }
-#hcaptcha-host iframe { display: block; }
+#hcaptcha-host { width: 100%; max-width: 100%; height: 78px; margin: 0; }
+#hcaptcha-host iframe { display: block; width: 100% !important; max-width: 100% !important; height: 78px !important; }
 /* ---------- 链接下划线滑入（规范 §8） ---------- */
 .link-slide {
   position: relative; color: var(--fg);
