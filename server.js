@@ -350,6 +350,14 @@ async function completeMfaSetup(req, res, user, method) {
   res.redirect(resume || '/dashboard');
 }
 
+// 发码接口：前端 fetch 时回 JSON（不刷新页面），普通表单提交仍走重定向兜底。
+function sendCodeResult(req, res, ok, redirect, error) {
+  if ((req.headers.accept || '').includes('application/json')) {
+    return res.status(ok ? 200 : 400).json({ ok, error: error || '' });
+  }
+  return res.redirect(redirect);
+}
+
 // ---------- 路由 ----------
 
 app.get('/healthz', (req, res) => res.type('text').send('ok'));
@@ -540,17 +548,16 @@ app.post('/2fa/send', express.urlencoded({ extended: false }), csrfGuard, async 
   const cap = await verifyRecaptcha(req.body['g-recaptcha-response'], ip);
   if (!cap.ok) {
     console.warn('[loginapp] /2fa/send reCAPTCHA 校验失败:', cap.reason, cap.codes || '');
-    return res.redirect(`/2fa?e=${captchaErrCode(cap)}`);
+    return sendCodeResult(req, res, false, `/2fa?e=${captchaErrCode(cap)}`, 'captcha');
   }
 
   try {
     await mfa.issueCode(method, s.user);
   } catch (e) {
     console.error('[loginapp] 发送验证码失败:', e);
-    return res.redirect('/2fa?e=sendfail');
+    return sendCodeResult(req, res, false, '/2fa?e=sendfail', 'sendfail');
   }
-  // 回到同一页（发码+填码同页），刷新也不会重复发码
-  res.redirect('/2fa?sent=1');
+  sendCodeResult(req, res, true, '/2fa?sent=1');
 });
 
 app.post('/2fa', express.urlencoded({ extended: false }), csrfGuard, async (req, res) => {
@@ -837,16 +844,16 @@ app.post('/setup-2fa/:method/send', express.urlencoded({ extended: false }), csr
   const cap = await verifyRecaptcha(req.body['g-recaptcha-response'], ip);
   if (!cap.ok) {
     console.warn('[loginapp] /setup-2fa send reCAPTCHA 校验失败:', cap.reason, cap.codes || '');
-    return res.redirect(`/setup-2fa/${method}?e=${captchaErrCode(cap)}`);
+    return sendCodeResult(req, res, false, `/setup-2fa/${method}?e=${captchaErrCode(cap)}`, 'captcha');
   }
 
   try {
     await mfa.issueCode(method, s.user);
   } catch (e) {
     console.error('[loginapp] 发送验证码失败:', e);
-    return res.redirect(`/setup-2fa/${method}?e=sendfail`);
+    return sendCodeResult(req, res, false, `/setup-2fa/${method}?e=sendfail`, 'sendfail');
   }
-  res.redirect(`/setup-2fa/${method}?sent=1`);
+  sendCodeResult(req, res, true, `/setup-2fa/${method}?sent=1`);
 });
 
 app.post('/setup-2fa/:method', express.urlencoded({ extended: false }), csrfGuard, async (req, res) => {
@@ -1122,16 +1129,16 @@ app.post('/forgot-password/send', express.urlencoded({ extended: false }), csrfG
   const cap = await verifyRecaptcha(req.body['g-recaptcha-response'], ip);
   if (!cap.ok) {
     console.warn('[loginapp] /forgot-password/send reCAPTCHA 校验失败:', cap.reason, cap.codes || '');
-    return res.redirect(`/forgot-password/code?e=${captchaErrCode(cap)}`);
+    return sendCodeResult(req, res, false, `/forgot-password/code?e=${captchaErrCode(cap)}`, 'captcha');
   }
 
   try {
     await mfa.issueResetCode(user);
   } catch (e) {
     console.error('[loginapp] 重置密码发送验证码失败:', e);
-    return res.redirect('/forgot-password/code?e=sendfail');
+    return sendCodeResult(req, res, false, '/forgot-password/code?e=sendfail', 'sendfail');
   }
-  res.redirect('/forgot-password/code?sent=1');
+  sendCodeResult(req, res, true, '/forgot-password/code?sent=1');
 });
 
 app.post('/forgot-password/code', express.urlencoded({ extended: false }), csrfGuard, async (req, res) => {
