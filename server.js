@@ -115,7 +115,7 @@ app.use((req, res, next) => {
       // hCaptcha 作为 Turnstile 失败时的回退，脚本/iframe/连接来源一并放行。
       "script-src 'self' 'unsafe-inline' https://challenges.cloudflare.com https://www.recaptcha.net https://www.google.com https://www.gstatic.com https://www.gstatic.cn https://js.hcaptcha.com https://hcaptcha.com",
       "frame-src https://challenges.cloudflare.com https://www.recaptcha.net https://www.google.com https://www.gstatic.com https://www.gstatic.cn https://hcaptcha.com https://*.hcaptcha.com",
-      "connect-src https://challenges.cloudflare.com https://www.recaptcha.net https://www.google.com https://www.gstatic.com https://www.gstatic.cn https://hcaptcha.com",
+      "connect-src 'self' https://challenges.cloudflare.com https://www.recaptcha.net https://www.google.com https://www.gstatic.com https://www.gstatic.cn https://hcaptcha.com",
       "object-src 'none'",
     ].join('; ')
   );
