@@ -883,8 +883,12 @@ app.get('/dashboard', async (req, res) => {
   if (s.state === 'pending_2fa') return res.redirect('/2fa');
   if (s.state !== 'authed' || !s.user_id) return res.redirect('/');
   const pending = ssoPendingFrom(req);
-  const target = ssoResumeOr(res, req, config.defaultRedirect);
-  const targetLabel = pending && pending.client_id === 'mingyang-island' ? '明旸岛' : '学桥';
+  const source = parseCookies(req).sso_source;
+  const islandFallback = source === 'mingyang-island'
+    ? '/sso/authorize?client_id=mingyang-island&redirect_uri=https%3A%2F%2Fmy.mingyanginfo.com%2Fauth%2Fcallback'
+    : config.defaultRedirect;
+  const target = ssoResumeOr(res, req, islandFallback);
+  const targetLabel = (pending && pending.client_id === 'mingyang-island') || (!pending && source === 'mingyang-island') ? '明旸岛' : '学桥';
   const user = await db.prepare('SELECT username FROM users WHERE id = ?').get(s.user_id);
   res.send(pages.successPage({ username: user ? user.username : '', target, targetLabel }));
 });
@@ -1238,6 +1242,10 @@ app.get('/sso/authorize', async (req, res) => {
     res.append(
       'Set-Cookie',
       `${SSO_PENDING_COOKIE}=${encodeURIComponent(pending)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=3600${config.session.secure ? '; Secure' : ''}`
+    );
+    res.append(
+      'Set-Cookie',
+      `sso_source=${clientId}; Path=/; HttpOnly; SameSite=Lax; Max-Age=3600${config.session.secure ? '; Secure' : ''}`
     );
     return res.redirect('/');
   }
